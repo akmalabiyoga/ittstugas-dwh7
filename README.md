@@ -1,32 +1,42 @@
-# Tugas DW P4 - Dashboard Penjualan (PHP + PostgreSQL + Docker)
+# Praktikum ETL Data Warehouse (PHP + MySQL + Docker)
 
-Url screenshot dan insight:
-https://drive.google.com/drive/folders/18DprR7QImjKnZTL5_MjETfn3huwxuuDY?usp=sharing
-
-Project ini menampilkan visualisasi data warehouse penjualan menggunakan:
-- PHP (Apache)
-- PostgreSQL
+Project praktikum ETL (Extract, Transform, Load) sederhana untuk data warehouse penjualan menggunakan:
+- PHP 8.3 (Apache)
+- MySQL 8.0
 - Chart.js
 - Docker Compose
 
+OLTP dan OLAP berada dalam satu database tanpa normalisasi.
+
 ## Fitur
 
-- Dashboard chart pada halaman utama:
-  - Total Penjualan per Bulan (line chart)
-  - Produk Terlaris (bar chart)
-  - Penjualan per Kota (pie chart)
-- API sederhana berbasis PHP untuk query data chart
-- Seed data otomatis saat container PostgreSQL pertama kali dibuat
+- Proses ETL lengkap melalui antarmuka web:
+  1. **Extract** – memindahkan data dari tabel `transaksi` ke tabel `staging_penjualan`
+  2. **Transform** – menampilkan hasil transformasi (agregasi per bulan, tahun, produk, kota)
+  3. **Load** – memuat data hasil transformasi ke tabel `fact_penjualan`
+  4. **Dashboard** – grafik penjualan bulanan (bar chart menggunakan Chart.js)
+- Seed data otomatis saat container MySQL pertama kali dibuat
 
 ## Struktur Project
 
-- `index.php` : UI dashboard dan render chart
-- `api.php` : endpoint data chart (JSON)
-- `config.php` : koneksi database (PDO) + loader `.env`
-- `.env` : konfigurasi database
-- `init.sql` : schema + dummy data PostgreSQL
-- `Dockerfile` : image PHP Apache + extension `pdo_pgsql`
-- `docker-compose.yml` : orkestrasi service app dan PostgreSQL
+| File | Deskripsi |
+|---|---|
+| `index.php` | Halaman utama, menu navigasi proses ETL |
+| `koneksi.php` | Koneksi database (mysqli) |
+| `extract.php` | Proses Extract: transaksi → staging_penjualan |
+| `transform.php` | Proses Transform: menampilkan hasil agregasi dari staging |
+| `load.php` | Proses Load: staging_penjualan → fact_penjualan |
+| `dashboard.php` | Dashboard grafik penjualan bulanan |
+| `init.sql` | Schema + dummy data MySQL |
+| `.env` | Konfigurasi database |
+| `Dockerfile` | Image PHP Apache + extension `pdo_mysql` dan `mysqli` |
+| `docker-compose.yml` | Orkestrasi service app dan MySQL |
+
+## Tabel Database
+
+- **`transaksi`** – Data OLTP (sumber data mentah)
+- **`staging_penjualan`** – Tabel staging untuk proses ETL
+- **`fact_penjualan`** – Tabel fact data warehouse (hasil akhir)
 
 ## Prasyarat
 
@@ -35,81 +45,85 @@ Project ini menampilkan visualisasi data warehouse penjualan menggunakan:
 
 ## Menjalankan Project
 
-1. Masuk ke folder project:
+1. Clone atau masuk ke folder project.
 
-   cd /home/dedoy/kode/tugas-dw-p4
+2. Buat file `.env` (jika belum ada):
 
-2. Jalankan stack:
+   ```
+   DB_NAME=dw7
+   DB_USER=mysqluser
+   DB_PASSWORD=secret
+   ```
 
+3. Jalankan stack:
+
+   ```bash
    sudo docker compose up -d --build
+   ```
 
-3. Buka dashboard:
+4. Buka halaman utama:
 
+   ```
    http://localhost:8000
+   ```
+
+5. Jalankan proses ETL secara berurutan melalui menu di halaman utama:
+   - Klik **Jalankan EXTRACT**
+   - Klik **Lihat TRANSFORM**
+   - Klik **Jalankan LOAD**
+   - Klik **Dashboard** untuk melihat grafik
 
 ## Konfigurasi Environment
 
-File `.env` default:
+File `.env`:
 
-- DB_DRIVER=pgsql
-- DB_HOST=127.0.0.1
-- DB_PORT=5432
-- DB_NAME=app_db
-- DB_USER=postgres
-- DB_PASSWORD=postgres
+| Variable | Default | Keterangan |
+|---|---|---|
+| `DB_NAME` | `dw7` | Nama database |
+| `DB_USER` | `mysqluser` | User database |
+| `DB_PASSWORD` | `secret` | Password database |
 
-Catatan:
-- Service `app` di Docker Compose otomatis memakai host internal `postgres`.
-- Port PostgreSQL di host dipublish ke `5433` (`5433:5432`).
-
-## Endpoint API
-
-- GET `/api.php?chart=sales_by_month`
-- GET `/api.php?chart=best_selling_products`
-- GET `/api.php?chart=sales_by_city`
-
-Contoh akses langsung:
-
-- http://localhost:8000/api.php?chart=sales_by_month
-- http://localhost:8000/api.php?chart=best_selling_products
-- http://localhost:8000/api.php?chart=sales_by_city
+Port MySQL di host dipublish ke `3306` (`3306:3306`).
 
 ## Reset Database (Re-seed)
 
 Jika data berubah atau ingin inisialisasi ulang:
 
+```bash
 sudo docker compose down -v
 sudo docker compose up -d --build
+```
 
-Perintah `down -v` akan menghapus volume PostgreSQL sehingga `init.sql` dieksekusi ulang.
+Perintah `down -v` akan menghapus volume MySQL sehingga `init.sql` dieksekusi ulang.
 
 ## Verifikasi Tabel
 
 Untuk cek tabel sudah terbentuk:
 
-sudo docker compose exec -T postgres psql -U postgres -d app_db -c "\\dt"
+```bash
+sudo docker compose exec mysql mysql -u mysqluser -psecret dw7 -e "SHOW TABLES;"
+```
 
 Tabel yang diharapkan:
-- transaksi
-- fact_penjualan
-- dim_produk
-- dim_waktu
-- dim_pelanggan
+- `transaksi`
+- `staging_penjualan`
+- `fact_penjualan`
 
 ## Troubleshooting
 
-1. Error `relation ... does not exist`
-- Pastikan `init.sql` lengkap
-- Lakukan reset database dengan `down -v` lalu `up -d --build`
+1. **Error `Class "mysqli" not found`**
+   - Pastikan Dockerfile menginstall extension `mysqli`
+   - Rebuild image: `sudo docker compose up -d --build`
 
-2. Container `dw-postgres` unhealthy
-- Cek log:
+2. **Public Key Retrieval is not allowed (DBeaver)**
+   - Pada DBeaver, buka **Driver properties** → set `allowPublicKeyRetrieval` = `true`
+   - Atau pastikan `docker-compose.yml` memiliki `command: --default-authentication-plugin=mysql_native_password`
 
-  sudo docker compose logs postgres --tail=200
+3. **Container `dw7-mysql` unhealthy**
+   - Cek log:
+     ```bash
+     sudo docker compose logs mysql --tail=200
+     ```
 
-3. Port 8000 bentrok
-- Ubah mapping port pada `docker-compose.yml`, contoh `8080:80`
-
-## Author
-
-Project tugas Data Warehouse P4.
+4. **Port 8000 atau 3306 bentrok**
+   - Ubah mapping port pada `docker-compose.yml`, contoh `8080:80` atau `3307:3306`
